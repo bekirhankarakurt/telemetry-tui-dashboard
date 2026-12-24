@@ -1,4 +1,5 @@
 use std::net::UdpSocket;
+use std::path::Path;
 use std::sync::mpsc;
 use std::time::Duration;
 
@@ -7,13 +8,29 @@ use clap::Parser;
 
 use telemetry_tui_dashboard::app::App;
 use telemetry_tui_dashboard::cli::Cli;
+use telemetry_tui_dashboard::export::{export_to_file, export_to_stdout};
 use telemetry_tui_dashboard::net::spawn_receiver;
 use telemetry_tui_dashboard::record::{spawn_replay, Recorder};
 use telemetry_tui_dashboard::{demo, tui};
 
+fn run_export(input: &Path, output: Option<&Path>) -> Result<()> {
+    let samples = match output {
+        Some(path) => Some(export_to_file(input, path)?),
+        None => export_to_stdout(input)?,
+    };
+    if let Some(n) = samples {
+        eprintln!("exported {n} samples");
+    }
+    Ok(())
+}
+
 fn main() -> Result<()> {
     let cli = Cli::parse();
     cli.validate()?;
+
+    if let Some(input) = &cli.export_csv {
+        return run_export(input, cli.output.as_deref());
+    }
 
     let (tx, rx) = mpsc::channel();
 

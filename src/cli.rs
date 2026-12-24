@@ -41,6 +41,14 @@ pub struct Cli {
     #[arg(long, default_value_t = 1.0, value_name = "X")]
     pub replay_speed: f64,
 
+    /// Convert a JSONL recording to CSV and exit, without opening the dashboard.
+    #[arg(long, value_name = "FILE", conflicts_with_all = ["demo", "record", "replay"])]
+    pub export_csv: Option<PathBuf>,
+
+    /// Write the CSV to this new file instead of standard output.
+    #[arg(long, value_name = "FILE", requires = "export_csv")]
+    pub output: Option<PathBuf>,
+
     /// Samples kept per chart.
     #[arg(long, default_value_t = 120, value_name = "N")]
     pub history: usize,
@@ -170,5 +178,16 @@ mod tests {
     #[test]
     fn demo_conflicts_with_replay() {
         assert!(parse(&["--demo", "--replay", "x.jsonl"]).is_err());
+    }
+
+    #[test]
+    fn export_options() {
+        let cli = parse(&["--export-csv", "x.jsonl", "--output", "x.csv"]).unwrap();
+        assert_eq!(cli.export_csv, Some(PathBuf::from("x.jsonl")));
+        assert_eq!(cli.output, Some(PathBuf::from("x.csv")));
+        assert!(parse(&["--output", "x.csv"]).is_err());
+        assert!(parse(&["--export-csv", "x.jsonl", "--demo"]).is_err());
+        assert!(parse(&["--export-csv", "x.jsonl", "--record", "y"]).is_err());
+        assert!(parse(&["--export-csv", "x.jsonl", "--replay", "y"]).is_err());
     }
 }
