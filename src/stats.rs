@@ -63,22 +63,24 @@ pub struct Summary {
 }
 
 impl Ring<f64> {
-    /// Summary of the buffered values, or `None` when empty.
+    /// Summary of the finite buffered values, or `None` when there are none.
     pub fn summary(&self) -> Option<Summary> {
-        if self.items.is_empty() {
-            return None;
-        }
+        let mut count = 0usize;
         let mut min = f64::INFINITY;
         let mut max = f64::NEG_INFINITY;
         let mut sum = 0.0;
-        for &v in &self.items {
+        for &v in self.items.iter().filter(|v| v.is_finite()) {
+            count += 1;
             min = min.min(v);
             max = max.max(v);
             sum += v;
         }
+        if count == 0 {
+            return None;
+        }
         Some(Summary {
             min,
-            avg: sum / self.items.len() as f64,
+            avg: sum / count as f64,
             max,
         })
     }
@@ -267,6 +269,18 @@ mod tests {
         assert_eq!(s.min, 10.0);
         assert_eq!(s.max, 30.0);
         assert!((s.avg - 20.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn ring_summary_skips_non_finite_values() {
+        let mut r: Ring<f64> = Ring::new(4);
+        r.push(f64::NAN);
+        assert_eq!(r.summary(), None);
+        for v in [10.0, f64::INFINITY, 30.0] {
+            r.push(v);
+        }
+        let s = r.summary().unwrap();
+        assert_eq!((s.min, s.avg, s.max), (10.0, 20.0, 30.0));
     }
 
     #[test]
