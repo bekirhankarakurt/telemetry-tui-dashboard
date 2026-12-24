@@ -12,6 +12,14 @@ All notable changes to this project are documented here. The format follows
   output or to a new file given with `--output`. Corrupt and truncated
   recordings are reported with the line number.
 
+### Fixed
+
+- `--replay` no longer skips samples in which the CPU or a load value was NaN
+  or infinite. The recorder stores such values as `null`; replay now reads them
+  back as NaN, with the same parser as `--export-csv`.
+- The minimum, average and maximum above a chart ignore values that are not
+  finite instead of showing a NaN average.
+
 ## [1.0.0] - 2026-11-05
 
 ### Added

@@ -124,6 +124,12 @@ Columns, in this fixed order:
 - Unlike replay, which skips unreadable lines, the export stops at the first corrupt or truncated line, names the line and exits with a non-zero status. A recording cut exactly between two lines cannot be told apart from a complete one.
 - `--output` never overwrites an existing file, and the file is removed if the export fails. On standard output, the rows before the bad line have already been written.
 
+## Replay
+
+- The recorder stores a NaN or infinite `cpu_percent` or load value as JSON `null`. Replay reads it back as NaN: the sample is kept and counted, the chart shows no bar for it, and the minimum, average and maximum leave it out. NaN never raises an alert.
+- Which non-finite value was received is not recorded, so an infinite value, which can raise an alert live, does not do so in a replay.
+- Any other unreadable line is skipped and counted in the status line.
+
 ## Keyboard controls
 
 | Key | Action |
