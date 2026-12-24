@@ -15,6 +15,7 @@ An htop-style terminal dashboard that turns the embedded-telemetry-daemon UDP do
 - Keeps honest packet statistics: received, lost (from sequence gaps), reordered, duplicated and CRC errors.
 - Highlights values that cross thresholds you set on the command line.
 - Pauses the view, records samples to JSONL and replays recordings later.
+- Exports a recording to CSV from the command line, without a terminal.
 - Runs standalone with `--demo`, which generates realistic traffic including loss, corruption and reordering.
 - Restores the terminal on exit, on `Ctrl-C`, and after a panic.
 - Written in safe Rust, with no `unsafe` code.
@@ -71,6 +72,9 @@ cargo run --release -- --bind 0.0.0.0:9000
 cargo run --release -- --demo --record session.jsonl
 cargo run --release -- --replay session.jsonl --replay-speed 2
 
+# Convert a recording to CSV
+cargo run --release -- --export-csv session.jsonl --output session.csv
+
 # Alert when CPU reaches 80%, memory 85%, or any link exceeds 5 MB/s
 cargo run --release -- --alert-cpu 80 --alert-mem 85 --alert-net 5
 ```
@@ -88,6 +92,8 @@ Prebuilt Linux binaries are attached to each [release](https://github.com/bekirh
 | `--record <FILE>` | none | Append every received sample to a JSONL file |
 | `--replay <FILE>` | none | Replay a JSONL recording instead of listening |
 | `--replay-speed <X>` | `1` | Replay speed multiplier |
+| `--export-csv <FILE>` | none | Convert a JSONL recording to CSV and exit |
+| `--output <FILE>` | standard output | New file for the CSV (needs `--export-csv`) |
 | `--history <N>` | `120` | Samples kept per chart (10 to 100000) |
 | `--refresh-ms <MS>` | `100` | Screen refresh interval |
 | `--layout <tabs\|side-by-side>` | `tabs` | Initial layout for multiple sources |
@@ -98,7 +104,25 @@ Prebuilt Linux binaries are attached to each [release](https://github.com/bekirh
 | `--alert-net <MBPS>` | off | Alert when rx or tx reaches this many MB/s |
 | `--alert-stale <SECS>` | `5` | Alert when a source sends nothing for this long |
 
-`--demo` and `--record` cannot be combined with `--replay`.
+`--demo` and `--record` cannot be combined with `--replay`. `--export-csv` cannot be combined with any of the three.
+
+## CSV export
+
+`--export-csv` reads a recording and writes a header row and then one row per sample, in recording order. It opens neither a terminal nor a socket, so it works in scripts and cron jobs. The CSV goes to standard output, or to the file named by `--output`; the sample count and errors go to standard error.
+
+Columns, in this fixed order:
+
+| Column | Meaning |
+| --- | --- |
+| `t` | Seconds since the recording session started; restarts when a later session was appended to the same file |
+| `src` | Sender address |
+| `seq` | Sequence number, empty when the packet had none |
+| `ts_ns` | Sender timestamp in nanoseconds |
+| `cpu_percent`, `mem_total_kb`, `mem_avail_kb`, `swap_total_kb`, `swap_free_kb`, `uptime_s`, `load1`, `load5`, `load15`, `rx_bytes`, `tx_bytes`, `rx_packets`, `tx_packets` | Telemetry fields as in the [wire format](#wire-format) |
+
+- `cpu_percent` and the load columns are empty when the sender reported a NaN or infinite value. Telemetry fields absent from the recording are `0`, as in replay.
+- Unlike replay, which skips unreadable lines, the export stops at the first corrupt or truncated line, names the line and exits with a non-zero status. A recording cut exactly between two lines cannot be told apart from a complete one.
+- `--output` never overwrites an existing file, and the file is removed if the export fails. On standard output, the rows before the bad line have already been written.
 
 ## Keyboard controls
 
@@ -194,6 +218,7 @@ Packet statistics per source:
 | `ui` | ratatui rendering |
 | `tui` | Terminal setup, teardown and the event loop |
 | `record` | JSONL recorder and replay thread |
+| `export` | CSV export of recordings |
 | `demo` | Simulated sender threads |
 | `cli` | clap argument definitions and validation |
 

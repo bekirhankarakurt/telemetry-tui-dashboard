@@ -4,6 +4,14 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- `--export-csv` converts a recording to CSV without a terminal, to standard
+  output or to a new file given with `--output`. Corrupt and truncated
+  recordings are reported with the line number.
+
 ## [1.0.0] - 2026-11-05
 
 ### Added
