@@ -5,10 +5,9 @@ use std::io::{self, BufRead, BufReader, BufWriter, Read, Write};
 use std::path::Path;
 
 use anyhow::{Context, Result};
-use serde_json::Value;
 use thiserror::Error;
 
-use crate::record::Record;
+use crate::record::{parse_line, Record};
 
 /// Header row. Column names and order are part of the public interface.
 pub const CSV_HEADER: &str = "t,src,seq,ts_ns,cpu_percent,mem_total_kb,mem_avail_kb,\
@@ -97,41 +96,17 @@ fn open(path: &Path) -> Result<BufReader<File>> {
 }
 
 fn parse(bytes: &[u8], line: u64) -> Result<Record, ExportError> {
-    let mut value: Value = serde_json::from_slice(bytes).map_err(|e| {
+    parse_line(bytes).map_err(|e| {
         if e.is_eof() && !bytes.ends_with(b"\n") {
-            ExportError::Truncated { line }
+            return ExportError::Truncated { line };
+        }
+        let reason = if e.is_data() {
+            e.to_string()
         } else {
-            ExportError::Corrupt {
-                line,
-                reason: format!("invalid JSON at column {}", e.column()),
-            }
-        }
-    })?;
-    // JSON has no NaN or infinity, so the recorder stores such floats as null.
-    let mut take_null = |key: &str| {
-        let data = value.get_mut("data").and_then(Value::as_object_mut);
-        data.is_some_and(|d| d.get(key).is_some_and(Value::is_null) && d.remove(key).is_some())
-    };
-    let cpu = take_null("cpu_percent");
-    let load1 = take_null("load1");
-    let load5 = take_null("load5");
-    let load15 = take_null("load15");
-    let mut record: Record = serde_json::from_value(value).map_err(|e| ExportError::Corrupt {
-        line,
-        reason: e.to_string(),
-    })?;
-    let data = &mut record.data;
-    for (was_null, field) in [
-        (cpu, &mut data.cpu_percent),
-        (load1, &mut data.load1),
-        (load5, &mut data.load5),
-        (load15, &mut data.load15),
-    ] {
-        if was_null {
-            *field = f32::NAN;
-        }
-    }
-    Ok(record)
+            format!("invalid JSON at column {}", e.column())
+        };
+        ExportError::Corrupt { line, reason }
+    })
 }
 
 fn write_row<W: Write>(out: &mut W, r: &Record) -> io::Result<()> {

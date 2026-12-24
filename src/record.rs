@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::net::Msg;
 use crate::packet::{Packet, Telemetry};
@@ -44,9 +45,33 @@ impl Record {
     }
 }
 
-/// Parse one JSONL line.
-pub fn parse_line(line: &str) -> Result<Record, serde_json::Error> {
-    serde_json::from_str(line)
+/// Parse one JSONL line, for replay and export alike.
+///
+/// JSON has no NaN or infinity, so the recorder stores such floats as null.
+/// They are read back as NaN. A null in any other telemetry field is an error.
+pub fn parse_line(line: impl AsRef<[u8]>) -> Result<Record, serde_json::Error> {
+    let mut value: Value = serde_json::from_slice(line.as_ref())?;
+    let mut take_null = |key: &str| {
+        let data = value.get_mut("data").and_then(Value::as_object_mut);
+        data.is_some_and(|d| d.get(key).is_some_and(Value::is_null) && d.remove(key).is_some())
+    };
+    let cpu = take_null("cpu_percent");
+    let load1 = take_null("load1");
+    let load5 = take_null("load5");
+    let load15 = take_null("load15");
+    let mut record: Record = serde_json::from_value(value)?;
+    let data = &mut record.data;
+    for (was_null, field) in [
+        (cpu, &mut data.cpu_percent),
+        (load1, &mut data.load1),
+        (load5, &mut data.load5),
+        (load15, &mut data.load15),
+    ] {
+        if was_null {
+            *field = f32::NAN;
+        }
+    }
+    Ok(record)
 }
 
 /// Appends records to a JSONL file.
@@ -92,7 +117,7 @@ pub fn spawn_replay(path: &Path, speed: f64, tx: Sender<Msg>) -> Result<JoinHand
             if line.trim().is_empty() {
                 continue;
             }
-            let Ok(rec) = parse_line(&line) else {
+            let Ok(rec) = parse_line(line) else {
                 bad += 1;
                 continue;
             };
@@ -149,6 +174,36 @@ mod tests {
     fn rejects_garbage_lines() {
         assert!(parse_line("not json").is_err());
         assert!(parse_line("{\"t\": 1.0}").is_err());
+    }
+
+    #[test]
+    fn non_finite_floats_are_read_back_as_nan() {
+        for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            let mut p = packet();
+            p.telemetry.cpu_percent = bad;
+            p.telemetry.load5 = bad;
+            let line = serde_json::to_string(&Record::new(0.0, "a", &p)).unwrap();
+            assert!(line.contains("\"cpu_percent\":null"));
+            let data = parse_line(&line).unwrap().data;
+            assert!(data.cpu_percent.is_nan() && data.load5.is_nan());
+            assert_eq!((data.load1, data.load15, data.rx_bytes), (0.0, 0.0, 99));
+        }
+    }
+
+    #[test]
+    fn null_is_rejected_outside_float_fields() {
+        let line = serde_json::to_string(&Record::new(0.0, "a", &packet())).unwrap();
+        for (from, to) in [
+            ("\"rx_bytes\":99", "\"rx_bytes\":null"),
+            ("\"t\":0.0", "\"t\":null"),
+            ("\"ts_ns\":77", "\"ts_ns\":null"),
+            ("\"src\":\"a\"", "\"src\":null"),
+        ] {
+            assert!(line.contains(from), "{from} not in {line}");
+            assert!(parse_line(line.replace(from, to)).is_err(), "{to}");
+        }
+        assert!(parse_line("{\"t\":0,\"src\":\"a\",\"ts_ns\":0,\"data\":null}").is_err());
+        assert!(parse_line("null").is_err());
     }
 
     #[test]
